@@ -76,6 +76,31 @@ function trackFullstoryPageView(state: NavigationState) {
     previousFullstoryPath = currentPath;
 }
 
+function saveLastVisitedPath(currentPath: string, focusedRoute: ReturnType<typeof findFocusedRoute>, authenticated: boolean) {
+    // Signed-out screens are never restored, and saving one would overwrite the page a forced re-auth returns to.
+    if (!authenticated || !focusedRoute || CONST.EXCLUDE_FROM_LAST_VISITED_PATH.includes(focusedRoute.name)) {
+        return;
+    }
+
+    updateLastVisitedPath(currentPath);
+    if (currentPath.startsWith(`/${ROUTES.ONBOARDING_ROOT.route}`)) {
+        updateOnboardingLastVisitedPath(currentPath);
+    }
+}
+
+function getStateWithoutTopTestToolsModal(rootState: NavigationState): NavigationState {
+    // On a direct reload onto /test-tools?backTo=..., drop the modal overlay so the underlying page is recorded.
+    if (rootState.routes.length > 1 && rootState.routes.at(-1)?.name === NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR) {
+        const underlyingRoutes = rootState.routes.slice(0, -1);
+        return {
+            ...rootState,
+            index: underlyingRoutes.length - 1,
+            routes: underlyingRoutes,
+        };
+    }
+    return rootState;
+}
+
 /**
  * Intercept navigation state changes and log it
  */
@@ -88,13 +113,7 @@ function parseAndLogRoute(state: NavigationState, authenticated: boolean) {
 
     const focusedRoute = findFocusedRoute(state);
 
-    // Signed-out screens are never restored, and saving one would overwrite the page a forced re-auth returns to.
-    if (authenticated && focusedRoute && !CONST.EXCLUDE_FROM_LAST_VISITED_PATH.includes(focusedRoute?.name)) {
-        updateLastVisitedPath(currentPath);
-        if (currentPath.startsWith(`/${ROUTES.ONBOARDING_ROOT.route}`)) {
-            updateOnboardingLastVisitedPath(currentPath);
-        }
-    }
+    saveLastVisitedPath(currentPath, focusedRoute, authenticated);
 
     // Don't log the route transitions from OldDot because they contain authTokens
     if (currentPath.includes('/transition')) {
@@ -310,6 +329,13 @@ function NavigationRoot({authenticated, lastVisitedPath, initialUrl, onReady}: N
 
         // Records the first screen, for the same reason.
         setNewDotScreenContext();
+
+        const initialRootState = navigationRef.getRootState();
+        if (initialRootState) {
+            // React Navigation skips onStateChange on initial render, so seed the landing path on ready.
+            const initialPathState = getStateWithoutTopTestToolsModal(initialRootState);
+            saveLastVisitedPath(getPathFromState(initialPathState), findFocusedRoute(initialPathState), authenticated);
+        }
     };
 
     // Re-establish on (re)mount — StrictMode's cleanup-then-remount otherwise leaves us listener-less; setup is idempotent.

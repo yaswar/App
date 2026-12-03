@@ -26,7 +26,7 @@ import type {Route} from '@src/ROUTES';
 import SCREENS from '@src/SCREENS';
 
 import {StackActions} from '@react-navigation/native';
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 
 import NotFoundPage from './ErrorPage/NotFoundPage';
 
@@ -44,7 +44,7 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
     const [account] = useOnyx(ONYXKEYS.ACCOUNT);
     const [lastVisitedPath] = useOnyx(ONYXKEYS.LAST_VISITED_PATH);
     const isAccountLoading = account?.isLoading;
-    const {authTokenType, shortLivedAuthToken = '', shortLivedToken = '', exitTo} = route?.params ?? {};
+    const {authTokenType, shortLivedAuthToken = '', shortLivedToken = '', exitTo, isSAML = false} = route?.params ?? {};
     const {translate, formatPhoneNumber} = useLocalize();
     const {showConfirmModal, closeModalByID} = useConfirmModal();
 
@@ -52,9 +52,13 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
     // HybridApp doesn't update its launch URL for later links, so we skip this check there. The old mobile app names the token shortLivedToken.
     const linkToken = shortLivedAuthToken || shortLivedToken;
     const isInitialURLForRoute = !!initialURL && (CONFIG.IS_HYBRID_APP || (!!linkToken && initialURL.includes(linkToken)));
+    // Capture at mount whether PublicScreens already started redeeming this SAML token; React Navigation may leave
+    // stringified URL booleans, so compare explicitly against 'true'.
+    const [lastShortAuthTokenAtMount] = useState(getLastShortAuthToken);
+    const isCompletingPublicSAMLSignIn = String(isSAML) === 'true' && !!linkToken && linkToken === lastShortAuthTokenAtMount;
 
     useEffect(() => {
-        if (!initialURL || !isInitialURLForRoute) {
+        if (!initialURL || !isInitialURLForRoute || isCompletingPublicSAMLSignIn) {
             return;
         }
 
@@ -227,6 +231,23 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
             return;
         }
 
+        let isMounted = true;
+
+        if (isCompletingPublicSAMLSignIn) {
+            // Let Session.signInWithShortLivedAuthToken restore lastVisitedPath; only leave /transition when no saved path exists.
+            if (!isAccountLoading && !lastVisitedPath) {
+                Navigation.isNavigationReady().then(() => {
+                    if (!isMounted) {
+                        return;
+                    }
+                    Navigation.goBack(ROUTES.HOME);
+                });
+            }
+            return () => {
+                isMounted = false;
+            };
+        }
+
         const sessionEmail = session?.email;
         const transitionURL = CONFIG.IS_HYBRID_APP ? `${CONST.DEEPLINK_BASE_URL}${initialURL ?? ''}` : initialURL;
         const isLoggingInAsNewUser = isLoggingInAsNewUserSessionUtils(transitionURL ?? undefined, sessionEmail);
@@ -237,6 +258,9 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
         // For HybridApp we have separate logic to handle transitions.
         if (!CONFIG.IS_HYBRID_APP && exitTo !== ROUTES.WORKSPACE_NEW && !isAccountLoading && !isLoggingInAsNewUser) {
             Navigation.isNavigationReady().then(() => {
+                if (!isMounted) {
+                    return;
+                }
                 // remove this screen and navigate to exit route
                 Navigation.goBack(ROUTES.HOME);
                 if (exitTo) {
@@ -244,6 +268,9 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
                 }
             });
         }
+        return () => {
+            isMounted = false;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialURL, isAccountLoading]);
 

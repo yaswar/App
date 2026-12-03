@@ -8,6 +8,7 @@ import OnyxListItemProvider from '@components/OnyxListItemProvider';
 import navigationRef from '@libs/Navigation/navigationRef';
 import createPlatformStackNavigator from '@libs/Navigation/PlatformStackNavigation/createPlatformStackNavigator';
 import type {AuthScreensParamList} from '@libs/Navigation/types';
+import {setLastShortAuthToken} from '@libs/Network/NetworkStore';
 
 import Navigation from '@navigation/Navigation';
 
@@ -138,6 +139,7 @@ describe('LogOutPreviousUserPage', () => {
 
     beforeEach(async () => {
         jest.clearAllMocks();
+        setLastShortAuthToken(null);
         jest.mocked(isAnonymousUser).mockReturnValue(false);
         jest.mocked(signInWithShortLivedAuthToken).mockResolvedValue(undefined);
         mockInitialURL = SUPPORT_TRANSITION_URL;
@@ -382,5 +384,68 @@ describe('LogOutPreviousUserPage', () => {
 
         // Then dismissing the modal does not move the user, because they are no longer on the transition page
         expect(jest.mocked(Navigation.goBack).mock.calls.length).toBe(goBackCallCountBeforeDismiss);
+    });
+
+    it('skips duplicate sign-in and goBack(HOME) when PublicScreens already started SAML sign-in and lastVisitedPath is saved', async () => {
+        // Given a SAML callback URL whose token was already redeemed by LogInWithShortLivedAuthTokenPage
+        const samlToken = 'saml-token-123';
+        mockInitialURL = `${CONST.DEEPLINK_BASE_URL}/${ROUTES.TRANSITION_BETWEEN_APPS}?shortLivedAuthToken=${samlToken}&isSAML=true`;
+        setLastShortAuthToken(samlToken);
+        await act(async () => {
+            await Onyx.set(ONYXKEYS.ACCOUNT, {isLoading: false});
+            await Onyx.set(ONYXKEYS.LAST_VISITED_PATH, '/search?q=status:outstanding');
+        });
+
+        // When AuthScreens mounts LogOutPreviousUserPage on /transition
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+        renderPage({shortLivedAuthToken: samlToken, isSAML: 'true' as unknown as boolean, shouldForceLogin: ''});
+        await waitForBatchedUpdatesWithAct();
+
+        // Then it lets signInWithShortLivedAuthToken restore lastVisitedPath instead of re-signing or going Home
+        expect(signInWithShortLivedAuthToken).not.toHaveBeenCalled();
+        expect(Navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('leaves /transition to HOME for an already-started SAML sign-in only when no lastVisitedPath exists', async () => {
+        // Given an already-started SAML return where no lastVisitedPath was recorded
+        const samlToken = 'saml-token-456';
+        mockInitialURL = `${CONST.DEEPLINK_BASE_URL}/${ROUTES.TRANSITION_BETWEEN_APPS}?shortLivedAuthToken=${samlToken}&isSAML=true`;
+        setLastShortAuthToken(samlToken);
+        await act(async () => {
+            await Onyx.set(ONYXKEYS.ACCOUNT, {isLoading: false});
+        });
+
+        // When LogOutPreviousUserPage mounts with finished account load and empty lastVisitedPath
+        renderPage({shortLivedAuthToken: samlToken, isSAML: true, shouldForceLogin: ''});
+        await waitForBatchedUpdatesWithAct();
+
+        // Then it skips duplicate sign-in but still navigates away from /transition to Home
+        expect(signInWithShortLivedAuthToken).not.toHaveBeenCalled();
+        expect(Navigation.goBack).toHaveBeenCalledWith(ROUTES.HOME);
+    });
+
+    it('treats stringified isSAML="false" as non-SAML even when the token matches getLastShortAuthToken', async () => {
+        // Given a signed-in user opening a non-SAML transition carrying stringified isSAML="false"
+        const transitionToken = 'regular-token-789';
+        mockInitialURL = `${CONST.DEEPLINK_BASE_URL}/${ROUTES.TRANSITION_BETWEEN_APPS}?${new URLSearchParams({
+            email: OUTGOING_EMAIL,
+            shortLivedAuthToken: transitionToken,
+            isSAML: 'false',
+        }).toString()}`;
+        setLastShortAuthToken(transitionToken);
+        await act(async () => {
+            await Onyx.set(ONYXKEYS.SESSION, {email: OUTGOING_EMAIL, authToken: OUTGOING_AUTH_TOKEN});
+            await Onyx.set(ONYXKEYS.ACCOUNT, {isLoading: false});
+            await Onyx.set(ONYXKEYS.LAST_VISITED_PATH, '/search?q=status:outstanding');
+        });
+
+        // When LogOutPreviousUserPage mounts
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+        renderPage({shortLivedAuthToken: transitionToken, isSAML: 'false' as unknown as boolean, shouldForceLogin: ''});
+        await waitForBatchedUpdatesWithAct();
+
+        // Then normal non-SAML handling still runs instead of treating 'false' as truthy
+        expect(signInWithShortLivedAuthToken).toHaveBeenCalledWith(transitionToken, OUTGOING_AUTH_TOKEN, false, undefined, undefined);
+        expect(Navigation.goBack).toHaveBeenCalledWith(ROUTES.HOME);
     });
 });

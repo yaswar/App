@@ -2,6 +2,7 @@ import {saveCurrentPathBeforeBackground} from '@libs/actions/App';
 import getAdaptedStateFromPath from '@libs/Navigation/helpers/getAdaptedStateFromPath';
 import {navigationRef} from '@libs/Navigation/Navigation';
 
+import NAVIGATORS from '@src/NAVIGATORS';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {Route} from '@src/ROUTES';
 import SCREENS from '@src/SCREENS';
@@ -69,5 +70,57 @@ describe('saveCurrentPathBeforeBackground', () => {
         await waitForBatchedUpdates();
 
         expect(await getOnyxValue(ONYXKEYS.LAST_VISITED_PATH)).toBe('/settings/profile');
+    });
+
+    it('keeps the underlying reports path when the test tools modal root backgrounds over it', async () => {
+        // Given the user navigated to a filtered Reports URL and opened the Test Tools modal
+        mockRootState({
+            key: 'root',
+            index: 1,
+            routeNames: [NAVIGATORS.REPORTS_SPLIT_NAVIGATOR, NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR],
+            routes: [
+                {key: 'reports', name: NAVIGATORS.REPORTS_SPLIT_NAVIGATOR},
+                {
+                    key: 'test-tools',
+                    name: NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR,
+                    state: {index: 0, routes: [{key: 'tt-root', name: SCREENS.TEST_TOOLS_MODAL.ROOT}]},
+                },
+            ],
+            stale: false,
+            type: 'stack',
+        });
+
+        // When the app backgrounds while the Test Tools modal is focused
+        saveCurrentPathBeforeBackground();
+        await waitForBatchedUpdates();
+
+        // Then the modal URL does not overwrite the saved filtered Reports path
+        expect(await getOnyxValue(ONYXKEYS.LAST_VISITED_PATH)).toBe('/search?q=status:outstanding');
+    });
+
+    it('keeps the underlying reports path when the test tools server screen backgrounds over it', async () => {
+        // Given the user opened the Server selector inside the Test Tools modal
+        mockRootState({
+            key: 'root',
+            index: 1,
+            routeNames: [NAVIGATORS.REPORTS_SPLIT_NAVIGATOR, NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR],
+            routes: [
+                {key: 'reports', name: NAVIGATORS.REPORTS_SPLIT_NAVIGATOR},
+                {
+                    key: 'test-tools',
+                    name: NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR,
+                    state: {index: 0, routes: [{key: 'tt-server', name: SCREENS.TEST_TOOLS_MODAL.SERVER}]},
+                },
+            ],
+            stale: false,
+            type: 'stack',
+        });
+
+        // When the app backgrounds while the Server sub-screen is focused
+        saveCurrentPathBeforeBackground();
+        await waitForBatchedUpdates();
+
+        // Then the modal sub-screen does not overwrite the saved filtered Reports path
+        expect(await getOnyxValue(ONYXKEYS.LAST_VISITED_PATH)).toBe('/search?q=status:outstanding');
     });
 });

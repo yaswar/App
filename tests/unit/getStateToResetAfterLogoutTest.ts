@@ -92,4 +92,20 @@ describe('getStateToResetAfterLogout', () => {
         expect(result?.routes[0].params).toBeUndefined();
         expect(result?.routes[0].state).toBeUndefined();
     });
+
+    it('resets to TAB_NAVIGATOR when TEST_TOOLS_MODAL_NAVIGATOR is mounted above another navigator at logout', () => {
+        // Given Test Tools was open above the main navigator when SAML or Destroy triggered sign-out
+        const result = getStateToResetAfterLogout(buildRootState([{name: NAVIGATORS.TAB_NAVIGATOR}, {name: NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR}]));
+
+        // Then the reset drops the Test Tools modal so SignInPage mounts on TAB_NAVIGATOR
+        expect(result).toEqual({index: 0, routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]});
+    });
+
+    it('resets to TAB_NAVIGATOR when TEST_TOOLS_MODAL_NAVIGATOR is the only route at logout', () => {
+        // Given Test Tools was the sole top-level route when sign-out completed
+        const result = getStateToResetAfterLogout(buildRootState([{name: NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR}]));
+
+        // Then the reset still lands on TAB_NAVIGATOR instead of stranding the user on a blank modal
+        expect(result).toEqual({index: 0, routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]});
+    });
 });

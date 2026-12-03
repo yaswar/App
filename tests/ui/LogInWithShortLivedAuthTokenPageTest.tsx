@@ -24,6 +24,7 @@ import waitForBatchedUpdatesWithAct from '../utils/waitForBatchedUpdatesWithAct'
 jest.mock('@libs/Navigation/Navigation', () => ({
     navigate: jest.fn(),
     goBack: jest.fn(),
+    resetToAppRoot: jest.fn(),
     isNavigationReady: jest.fn(() => Promise.resolve()),
 }));
 
@@ -142,5 +143,39 @@ describe('LogInWithShortLivedAuthTokenPage', () => {
         expect(signInWithSupportAuthToken).toHaveBeenCalledWith('token');
         expect(Navigation.goBack).not.toHaveBeenCalled();
         expect(Navigation.navigate).not.toHaveBeenCalled();
+    });
+
+    it('resets to the shared app root instead of pushing Home on a SAML return', async () => {
+        // Given a saved filtered Search path before SAML reauthentication redirected away
+        await act(async () => {
+            await Onyx.set(ONYXKEYS.LAST_VISITED_PATH, '/search?q=status:outstanding');
+        });
+
+        // When the SAML callback mounts LogInWithShortLivedAuthTokenPage with stringified URL params
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+        renderPage({shortLivedAuthToken: 'token', isSAML: 'true' as unknown as boolean, shouldForceLogin: ''});
+        await waitForBatchedUpdatesWithAct();
+
+        // Then it calls resetToAppRoot to drop /transition cleanly and never pushes HOME via navigate
+        expect(signInWithShortLivedAuthToken).toHaveBeenCalledWith('token', undefined, true, '/search?q=status:outstanding', undefined);
+        expect(Navigation.resetToAppRoot).toHaveBeenCalledTimes(1);
+        expect(Navigation.navigate).not.toHaveBeenCalled();
+    });
+
+    it('treats stringified isSAML="false" as non-SAML rather than truthy', async () => {
+        // Given an active account load and a saved lastVisitedPath from earlier browsing
+        await act(async () => {
+            await Onyx.set(ONYXKEYS.ACCOUNT, {isLoading: true});
+            await Onyx.set(ONYXKEYS.LAST_VISITED_PATH, '/search?q=status:outstanding');
+        });
+
+        // When a non-SAML transition receives isSAML="false" from URL query parsing
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+        renderPage({shortLivedAuthToken: 'token', isSAML: 'false' as unknown as boolean, shouldForceLogin: ''});
+        await waitForBatchedUpdatesWithAct();
+
+        // Then it does not bypass the loading guard or call resetToAppRoot as a SAML sign-in
+        expect(signInWithShortLivedAuthToken).not.toHaveBeenCalled();
+        expect(Navigation.resetToAppRoot).not.toHaveBeenCalled();
     });
 });
