@@ -41,6 +41,9 @@ const SWITCH_ACCOUNT_MODAL_ID = 'switchAccount';
 function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
     const {initialURL, isLoadingInitialURL} = useInitialURLState();
     const [session] = useOnyx(ONYXKEYS.SESSION);
+    const [credentials] = useOnyx(ONYXKEYS.CREDENTIALS);
+    const [stashedSession] = useOnyx(ONYXKEYS.STASHED_SESSION);
+    const [stashedCredentials] = useOnyx(ONYXKEYS.STASHED_CREDENTIALS);
     const [account] = useOnyx(ONYXKEYS.ACCOUNT);
     const [lastVisitedPath] = useOnyx(ONYXKEYS.LAST_VISITED_PATH);
     const isAccountLoading = account?.isLoading;
@@ -52,10 +55,10 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
     // HybridApp doesn't update its launch URL for later links, so we skip this check there. The old mobile app names the token shortLivedToken.
     const linkToken = shortLivedAuthToken || shortLivedToken;
     const isInitialURLForRoute = !!initialURL && (CONFIG.IS_HYBRID_APP || (!!linkToken && initialURL.includes(linkToken)));
-    // Capture at mount whether PublicScreens already started redeeming this SAML token; React Navigation may leave
-    // stringified URL booleans, so compare explicitly against 'true'.
+    // Capture at mount whether PublicScreens already started redeeming this SAML token; live callbacks use isSAML=1
+    // while React Navigation may leave stringified URL booleans, so check explicitly against 'true' and '1'.
     const [lastShortAuthTokenAtMount] = useState(getLastShortAuthToken);
-    const isCompletingPublicSAMLSignIn = String(isSAML) === 'true' && !!linkToken && linkToken === lastShortAuthTokenAtMount;
+    const isCompletingPublicSAMLSignIn = (String(isSAML) === 'true' || String(isSAML) === '1') && !!linkToken && linkToken === lastShortAuthTokenAtMount;
 
     useEffect(() => {
         if (!initialURL || !isInitialURLForRoute || isCompletingPublicSAMLSignIn) {
@@ -76,7 +79,11 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
                 });
                 // We don't want to close react-native app in this particular case.
                 // The new user comes from Expensify Classic, so its web session there has to stay
-                signOutAndRedirectToSignIn(session, {shouldStashSession: isSupportalLogin, signOutReason: CONST.SIGN_OUT_REASON.LOGIN_AS_NEW_USER, shouldEndClassicBrowserSession: false});
+                signOutAndRedirectToSignIn(session, credentials, stashedSession, stashedCredentials, {
+                    shouldStashSession: isSupportalLogin,
+                    signOutReason: CONST.SIGN_OUT_REASON.LOGIN_AS_NEW_USER,
+                    shouldEndClassicBrowserSession: false,
+                });
                 return;
             }
 
@@ -102,7 +109,7 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
                         isDelegateSession: isDelegateSession(session),
                         isSupportalLogin,
                     });
-                    signOutAndRedirectToSignIn(session, {
+                    signOutAndRedirectToSignIn(session, undefined, undefined, undefined, {
                         shouldStashSession: isSupportalLogin,
                         signOutReason: CONST.SIGN_OUT_REASON.LOGIN_AS_NEW_USER,
                         shouldEndClassicBrowserSession: false,
@@ -162,7 +169,7 @@ function LogOutPreviousUserPage({route}: LogOutPreviousUserPageProps) {
 
                 // We don't want to close react-native app in this particular case.
                 // The new user comes from Expensify Classic, so its web session there has to stay
-                signOutAndRedirectToSignIn(session, {
+                signOutAndRedirectToSignIn(session, credentials, stashedSession, stashedCredentials, {
                     shouldStashSession: isSupportalLogin,
                     signOutReason: CONST.SIGN_OUT_REASON.LOGIN_AS_NEW_USER,
                     shouldEndClassicBrowserSession: false,

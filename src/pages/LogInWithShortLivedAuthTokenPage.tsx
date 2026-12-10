@@ -24,8 +24,8 @@ type LogInWithShortLivedAuthTokenPageProps = PlatformStackScreenProps<PublicScre
 
 function LogInWithShortLivedAuthTokenPage({route}: LogInWithShortLivedAuthTokenPageProps) {
     const {shortLivedAuthToken = '', shortLivedToken = '', authTokenType, exitTo, error, isSAML = false} = route?.params ?? {};
-    // React Navigation leaves boolean URL query params as strings, so check explicitly against 'true'.
-    const isSAMLSignIn = String(isSAML) === 'true';
+    // Expensify's live SAML callback redirects with isSAML=1 while local/deep-link flows may pass 'true' or boolean true.
+    const isSAMLSignIn = String(isSAML) === 'true' || String(isSAML) === '1';
     const [account] = useOnyx(ONYXKEYS.ACCOUNT);
     const [authToken] = useOnyx(ONYXKEYS.SESSION, {selector: authTokenSelector});
     const [credentials] = useOnyx(ONYXKEYS.CREDENTIALS);
