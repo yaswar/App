@@ -81,6 +81,7 @@ import {Str} from 'expensify-common';
 import React, {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {View} from 'react-native';
 
+import dismissReceiptForReplacement from './dismissReceiptForReplacement';
 import useDownloadAttachment from './hooks/useDownloadAttachment';
 
 // The viewer and each pending edit need the same URL until they finish reading the image.
@@ -793,9 +794,7 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
                                           ),
                                       );
                             };
-                            Navigation.dismissModal({
-                                afterTransition: () => Navigation.navigate(getDestinationRoute()),
-                            });
+                            dismissReceiptForReplacement(route.key, () => Navigation.navigate(getDestinationRoute()));
                         }}
                         style={styles.transactionReceiptButton}
                     >
